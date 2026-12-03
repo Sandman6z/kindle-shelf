@@ -1,0 +1,19 @@
+<resources>
+    <style name="LibraryTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">#326A54</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">#F5F0E6</item>
+        <item name="android:navigationBarColor">#F5F0E6</item>
+        <item name="android:windowBackground">#F5F0E6</item>
+        <item name="android:alertDialogTheme">@style/LibraryDialog</item>
+    </style>
+    <style name="LibraryDialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_surface</item>
+        <item name="android:colorAccent">#326A54</item>
+        <item name="android:colorBackground">#FFFBF2</item>
+        <item name="android:textColorPrimary">#17372D</item>
+        <item name="android:textColorSecondary">#51665B</item>
+    </style>
+</resources>
