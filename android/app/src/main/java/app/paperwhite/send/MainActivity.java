@@ -42,6 +42,7 @@ public final class MainActivity extends Activity {
     private CatalogView catalog;
     private File ready;
     private boolean busy;
+    private boolean catalogBusy;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -142,8 +143,27 @@ public final class MainActivity extends Activity {
 
     void catalogDelivery(String message) { showStatus(message); }
 
+    boolean isTransferBusy() { return busy || catalogBusy; }
+
+    boolean beginCatalogDelivery(String message) {
+        if (isTransferBusy()) return false;
+        catalogBusy = true;
+        updateTransferControls(message);
+        return true;
+    }
+
+    void endCatalogDelivery(String message) {
+        catalogBusy = false;
+        updateTransferControls(message);
+    }
+
     private void setBusy(boolean value, String message) {
         busy = value;
+        updateTransferControls(message);
+    }
+
+    private void updateTransferControls(String message) {
+        boolean value = isTransferBusy();
         showStatus(message);
         settings.setEnabled(!value);
         local.setEnabled(!value);
@@ -151,6 +171,7 @@ public final class MainActivity extends Activity {
         openLibrary.setEnabled(!value);
         progress.setIndeterminate(value);
         progress.setVisibility(value ? View.VISIBLE : View.INVISIBLE);
+        catalog.refreshSendActions();
     }
 
     private void pickBook() {
@@ -164,7 +185,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PICK_BOOK || result != RESULT_OK || data == null || data.getData() == null || busy) return;
+        if (request != PICK_BOOK || result != RESULT_OK || data == null || data.getData() == null) return;
         importBook(data.getData());
     }
 
@@ -185,7 +206,7 @@ public final class MainActivity extends Activity {
         boolean shared = Intent.ACTION_SEND.equals(intent.getAction());
         boolean opened = Intent.ACTION_VIEW.equals(intent.getAction());
         if (!shared && !opened) return;
-        if (busy) {
+        if (isTransferBusy()) {
             showStatus("有一本书正在处理，完成后请重新分享。");
             return;
         }
@@ -225,6 +246,10 @@ public final class MainActivity extends Activity {
     private interface FileRequest { File read() throws IOException; }
 
     private void prepare(FileRequest request) {
+        if (isTransferBusy()) {
+            showStatus("有一本书正在处理，之后可重新导入。");
+            return;
+        }
         setBusy(true, "正在读取 EPUB 或 PDF…");
         worker.execute(() -> {
             try {
@@ -270,6 +295,7 @@ public final class MainActivity extends Activity {
         File file = ready;
         new AlertDialog.Builder(this).setTitle(file.getName())
             .setItems(new String[] {"发送到 Kindle", "通过安卓分享"}, (dialog, which) -> {
+                if (isTransferBusy()) return;
                 if (which == 0) deliver(file);
                 else share(file);
             })

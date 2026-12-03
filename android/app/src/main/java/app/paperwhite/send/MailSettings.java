@@ -80,6 +80,10 @@ final class MailSettings {
     }
 
     void send(File book) throws Exception {
+        send(book, kindle);
+    }
+
+    void send(File book, String recipient) throws Exception {
         Properties properties = new Properties();
         properties.setProperty("mail.smtp.auth", "true");
         properties.setProperty("mail.smtp.ssl.enable", "true");
@@ -91,7 +95,7 @@ final class MailSettings {
         Session session = Session.getInstance(properties);
         MimeMessage message = new MimeMessage(session);
         message.setFrom(new InternetAddress(sender));
-        message.setRecipient(Message.RecipientType.TO, new InternetAddress(kindle));
+        message.setRecipient(Message.RecipientType.TO, new InternetAddress(recipient));
         message.setSubject("Kindle document", "UTF-8");
         message.setSentDate(new Date());
 

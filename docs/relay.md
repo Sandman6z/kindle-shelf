@@ -1,6 +1,6 @@
 # 后台服务
 
-新版 APK 的后台直下书源是 Standard Ebooks 和 Project Gutenberg。Standard Ebooks 使用公开网页目录和 EPUB 下载入口。Project Gutenberg 使用 Internet Archive 的 Gutenberg 馆藏索引查书，EPUB 从 Gutenberg 的 PGLAF 镜像下载。App 同时使用手机查询 Z-Library 的公开书目，下载由手机浏览器在站点会话中处理。
+后台书源是 Standard Ebooks 和 Project Gutenberg。Standard Ebooks 使用公开网页目录和 EPUB 下载入口。Project Gutenberg 使用 Internet Archive 的 Gutenberg 馆藏索引查书，EPUB 从 Gutenberg 的 PGLAF 镜像下载。App 使用手机查询并下载 Z-Library 提供的 EPUB。如已配置本机发件，文件从手机直接提交给邮箱服务商。需要后台代发时，App 通过 `/send-epub` 提交附件。
 
 搜索结果按书源和版本保留独立编号。封面和详情来自版本所属的书源，不可用时结果仍可显示。发件按用户选择的书源和编号获取 EPUB。
 
@@ -8,7 +8,7 @@
 
 从工程根目录运行 python backend/relay.py，再执行 `adb reverse tcp:8765 tcp:8765`。这条 ADB 规则让手机上的 `http://localhost:8765` 到达电脑后台。启动 App 即可搜索。USB 断开或手机重启后，重新连接并设置端口转发即可。服务器只监听电脑回环地址。Windows 也可从工程根目录运行 .\scripts\connect-android.ps1，一次启动后台并恢复 USB 转发。
 
-用户选中结果后，App 只询问并保存 Kindle 邮箱。发件账号由服务运营者配置。运营者应确认后台发件地址已进入目标 Kindle 账号的个人文档发件许可名单。已许可时，无需在 App 重复配置。
+使用后台代发时，App 只询问并保存 Kindle 邮箱。发件账号由服务运营者配置。运营者应确认后台发件地址已进入目标 Kindle 账号的个人文档发件许可名单。
 
 ## 后台邮件配置
 

@@ -42,12 +42,27 @@ public class TransferSmoke {
 
         ByteArrayOutputStream epub = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(epub)) {
+            zip.putNextEntry(new ZipEntry("mimetype"));
+            zip.write("application/epub+zip".getBytes(StandardCharsets.US_ASCII));
+            zip.closeEntry();
             zip.putNextEntry(new ZipEntry("META-INF/container.xml"));
             zip.write("<container/>".getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
         }
         if (!BookFiles.save(cache, "sample", new ByteArrayInputStream(epub.toByteArray()))
             .getName().equals("sample.epub")) throw new AssertionError("EPUB type");
+        ByteArrayOutputStream wrongZip = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(wrongZip)) {
+            zip.putNextEntry(new ZipEntry("META-INF/container.xml"));
+            zip.write("<container/>".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        try {
+            BookFiles.save(cache, "not-a-book.epub", new ByteArrayInputStream(wrongZip.toByteArray()));
+            throw new AssertionError("An ordinary ZIP was accepted as EPUB");
+        } catch (IOException expected) {
+            if (!expected.getMessage().contains("EPUB")) throw expected;
+        }
 
         try (SSLServerSocket server = (SSLServerSocket) SSLServerSocketFactory.getDefault()
             .createServerSocket(465, 1, InetAddress.getLoopbackAddress())) {
@@ -55,7 +70,7 @@ public class TransferSmoke {
             ExecutorService executor = Executors.newSingleThreadExecutor();
             Future<byte[]> submitted = executor.submit(() -> receive(server));
             try {
-                new MailSettings("localhost", "reader@example.test", "device@kindle.com", "test-secret").send(book);
+                new MailSettings("localhost", "reader@example.test", "previous@kindle.com", "test-secret").send(book, "device@kindle.com");
                 MimeMessage mail = new MimeMessage(Session.getInstance(new Properties()),
                     new ByteArrayInputStream(submitted.get(10, TimeUnit.SECONDS)));
                 MimeMultipart parts = (MimeMultipart) mail.getContent();

@@ -1,17 +1,21 @@
 package app.paperwhite.send;
 
 import java.io.BufferedInputStream;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.zip.ZipFile;
+import java.util.zip.ZipEntry;
 
 final class BookFiles {
     static final int LIMIT = 20 * 1024 * 1024;
+    private static final byte[] EPUB_MIMETYPE = "application/epub+zip".getBytes(StandardCharsets.US_ASCII);
 
     static File save(File cache, String suggestedName, InputStream source) throws IOException {
         File folder = new File(new File(cache, "books"), UUID.randomUUID().toString());
@@ -53,7 +57,18 @@ final class BookFiles {
             if (length >= 4 && signature[0] == 'P' && signature[1] == 'K'
                 && signature[2] == 3 && signature[3] == 4) {
                 try (ZipFile zip = new ZipFile(file)) {
-                    if (zip.getEntry("META-INF/container.xml") != null) return "epub";
+                    ZipEntry mime = zip.getEntry("mimetype");
+                    ZipEntry container = zip.getEntry("META-INF/container.xml");
+                    if (mime != null && mime.getSize() == EPUB_MIMETYPE.length && container != null
+                        && !container.isDirectory() && container.getSize() > 0) {
+                        byte[] marker = new byte[EPUB_MIMETYPE.length];
+                        try (DataInputStream metadata = new DataInputStream(zip.getInputStream(mime))) {
+                            metadata.readFully(marker);
+                        }
+                        if (Arrays.equals(marker, EPUB_MIMETYPE)) return "epub";
+                    }
+                } catch (java.util.zip.ZipException invalid) {
+                    throw new IOException("收到的 EPUB 压缩包损坏。", invalid);
                 }
             }
         }

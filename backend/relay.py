@@ -15,7 +15,7 @@ import smtplib
 import ssl
 import threading
 import time
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, unquote_plus, urlencode, urlsplit
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 import zipfile
@@ -176,16 +176,22 @@ def download_epub(source, key):
         data = fetch(STANDARD + link + "?source=download", LIMIT)
     else:
         data = fetch(f"{GUTENBERG}/cache/epub/{key}/pg{key}.epub", LIMIT)
+    validate_epub(data)
+    return data
+
+
+def validate_epub(data):
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             mime = archive.getinfo("mimetype")
             if mime.file_size != len(b"application/epub+zip") or (
                     archive.read(mime) != b"application/epub+zip"):
                 raise ValueError("书源没有返回 EPUB 文件")
-            archive.getinfo("META-INF/container.xml")
-    except (KeyError, zipfile.BadZipFile) as error:
+            container = archive.getinfo("META-INF/container.xml")
+            if container.is_dir() or not container.file_size:
+                raise ValueError("EPUB 容器缺失")
+    except (KeyError, RuntimeError, zipfile.BadZipFile) as error:
         raise ValueError("书源没有返回 EPUB 文件") from error
-    return data
 
 
 def mail_attachment(recipient, title, data):
@@ -198,10 +204,20 @@ def mail_attachment(recipient, title, data):
     message.set_content("Sent to your Kindle library.")
     message.add_attachment(data, maintype="application", subtype="epub+zip", filename=filename + ".epub")
     tls = ssl.create_default_context()
-    with smtplib.SMTP_SSL(os.environ["BOOK_SMTP_HOST"], int(os.environ.get("BOOK_SMTP_PORT", "465")),
-                          timeout=25, context=tls) as smtp:
+    smtp = smtplib.SMTP_SSL(os.environ["BOOK_SMTP_HOST"], int(os.environ.get("BOOK_SMTP_PORT", "465")),
+                            timeout=25, context=tls)
+    try:
         smtp.login(os.environ.get("BOOK_SMTP_USER", sender), os.environ["BOOK_SMTP_PASSWORD"])
         smtp.send_message(message)
+    finally:
+        try:
+            smtp.quit()
+        except (smtplib.SMTPException, OSError):
+            # The DATA response already determined the delivery outcome.
+            try:
+                smtp.close()
+            except OSError:
+                pass
 
 
 def mail_ready():
@@ -245,6 +261,25 @@ class Router(BaseHTTPRequestHandler):
                 self.respond(400, {"error": "请输入 1–100 个字符的书名或作者"})
             else:
                 self.respond(200, search_all(query))
+        elif url.path == "/epub":
+            query = parse_qs(url.query)
+            source, key = (query.get(name, [""])[0] for name in ("source", "id"))
+            try:
+                validate_book(source, key)
+            except ValueError:
+                self.respond(400, {"error": "书源或书目无效"})
+                return
+            if not delivery_slots.acquire(blocking=False):
+                self.respond(429, {"error": "后台正在下载其他书籍，请稍后再试"})
+                return
+            try:
+                body = download_epub(source, key)
+            except (OSError, ValueError, ET.ParseError):
+                self.respond(502, {"error": "该书源没有返回可用的 EPUB。"})
+            else:
+                self.respond_bytes(200, body, "application/epub+zip", "no-store")
+            finally:
+                delivery_slots.release()
         elif url.path in ("/cover", "/details"):
             query = parse_qs(url.query)
             source, key = (query.get(name, [""])[0] for name in ("source", "id"))
@@ -266,15 +301,27 @@ class Router(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.authorized():
             return
-        if self.path != "/send":
+        self.connection.settimeout(30)
+        uploaded = self.path == "/send-epub"
+        if self.path != "/send" and not uploaded:
             self.respond(404, {"error": "接口不存在"})
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 4096:
+            if not 0 < size <= (LIMIT if uploaded else 4096):
                 raise ValueError()
-            payload = json.loads(self.rfile.read(size))
-            recipient, source, key, title = (payload[field] for field in ("kindle", "source", "id", "title"))
+            if uploaded:
+                if self.headers.get("Content-Type") != "application/epub+zip":
+                    raise ValueError()
+                recipient = self.headers["X-Kindle-Recipient"]
+                title = unquote_plus(self.headers.get("X-Book-Title", ""))
+                source = key = ""
+            else:
+                content = self.rfile.read(size)
+                if len(content) != size:
+                    raise ValueError()
+                payload = json.loads(content)
+                recipient, source, key, title = (payload[field] for field in ("kindle", "source", "id", "title"))
             if not all(isinstance(value, str) for value in (recipient, source, key, title)):
                 raise ValueError()
             if not KINDLE.fullmatch(recipient) or len(title) > 300:
@@ -282,8 +329,12 @@ class Router(BaseHTTPRequestHandler):
         except (KeyError, TypeError, ValueError):
             self.respond(400, {"error": "无效的书目或 Kindle 邮箱"})
             return
+        except OSError:
+            self.respond(408, {"error": "请求未接收完整，请重试"})
+            return
         if not mail_ready():
-            self.respond(503, {"error": "后台还未启用发信。书源搜索可用。"})
+            message = "EPUB 已下载。后台还未启用发信。" if uploaded else "后台还未启用发信。书源搜索可用。"
+            self.respond(503, {"error": message})
             return
         allowed_recipient = os.environ.get("BOOK_KINDLE_TO")
         if allowed_recipient and not hmac.compare_digest(recipient.lower(), allowed_recipient.lower()):
@@ -294,7 +345,13 @@ class Router(BaseHTTPRequestHandler):
             return
         try:
             try:
-                data = download_epub(source, key)
+                if uploaded:
+                    data = self.rfile.read(size)
+                    if len(data) != size:
+                        raise ValueError("附件不完整")
+                    validate_epub(data)
+                else:
+                    data = download_epub(source, key)
             except (OSError, ValueError, ET.ParseError):
                 self.respond(502, {"error": "该书源没有返回可用的 EPUB。可选另一个版本。"})
                 return

@@ -15,8 +15,19 @@
         const publisher = clean(entry.getAttribute("publisher"));
         const language = clean(entry.getAttribute("language"));
         const year = clean(entry.getAttribute("year"));
+        let download = "";
+        const path = entry.getAttribute("download");
+        if (path && /^epub$/i.test(format)) {
+            try {
+                const attachment = new URL(path, location.origin + "/");
+                if (attachment.origin === location.origin && /^\/dl\/[^/]/.test(attachment.pathname))
+                    download = attachment.href;
+            } catch (error) {
+                // The result is still readable if the site supplied an invalid download link.
+            }
+        }
         seen.add(id[1]);
-        output.push({id: id[1], title, author, format, publisher, language, year, page: url.href, cover});
+        output.push({id: id[1], title, author, format, publisher, language, year, page: url.href, cover, download});
         if (output.length === 12) break;
     }
     for (const link of root.querySelectorAll("a[href]")) {
